@@ -12,20 +12,10 @@ const {
   allKeys,
   aesEncrypt,
   aesDecrypt,
-} = require("./keys"); // Imports from keys.js
-const { userdb } = require("./users.js");
+} = require("./keys"); // Imports keys and key encryption functions
+const { db } = require("./tables.js"); // Imports table schema and declarations
 app.use(express.json());
-
-//Create and/or open database for private keys based on provided table schema
-const db = new sqlite.Database("totally_not_my_privateKeys.db");
-const tableQuery = `
-  CREATE TABLE IF NOT EXISTS keys(
-    kid INTEGER PRIMARY KEY AUTOINCREMENT,
-    key BLOB NOT NULL,
-    exp INTEGER NOT NULL
-)`;
-// Execute query to create/open database
-db.exec(tableQuery);
+app.set("trust proxy", true);
 
 // Prepare SQL query to safely insert data into database without potential for SQL intection
 const insertQuery = db.prepare("INSERT INTO keys (key, exp) VALUES (?, ?)");
@@ -39,7 +29,7 @@ allKeys.forEach((k) => {
 });
 
 // Prepare SQL query to safely register user accounts by adding username, email, and hashed password into database
-const registerQuery = userdb.prepare(
+const registerQuery = db.prepare(
   "INSERT INTO users (username, email, password_hash) VALUES (?, ?, ?)",
 );
 
@@ -119,25 +109,27 @@ app.all("/auth", (req, res, next) => {
   next();
 });
 
+const logQuery = db.prepare(
+  `INSERT INTO auth_logs (request_ip, user_id) VALUES (?, ?)`,
+);
+
 // Authentication endpoint: issues JWTs from database
 app.post("/auth", (req, res) => {
   try {
-    // Checks for existence of "expired" in query to determine if client requested expired token with expired key
-    const queryExpired = req.query.expired !== undefined;
+    const queryExpired = req.query.expired !== undefined; // Checks for existence of "expired" in query to determine if client requested expired token with expired key
+    const now = Math.floor(Date.now() / 1000); // Timestamp for the current time to compare with exp
+    const ip = req.ip; // IP address of the client making the request
+    logQuery.run(ip, (err) => {
+      if (err) return res.status(500).send("ERROR: Failed to log  request");
+    });
 
-    // Timestamp for the current time to compare with exp
-    const now = Math.floor(Date.now() / 1000);
-
-    // Prepare query to read data from database based on when the requested query expired:
-    const postQuery = queryExpired
+    const postQuery = queryExpired // Prepare query to read data from database based on when the requested query expired:
       ? "SELECT * FROM keys WHERE exp <= ? LIMIT 1" // If the query is expired, read one expired key.
       : "SELECT * FROM keys WHERE exp > ? LIMIT 1"; // Else (unexpired), read one valid key
 
     // Runs the query based on the current timestamp (now)
     db.get(postQuery, [now], (err, row) => {
-      if (err) {
-        return res.status(500).send("ERROR: Failed to issue token");
-      }
+      if (err) return res.status(500).send("ERROR: Failed to issue token");
 
       // Generates signed JWT with algorithm, key, and expiration timestamp
       try {

@@ -1,5 +1,6 @@
 // Key generation logic
 const crypto = require("crypto"); // JWK and keyID
+process.loadEnvFile();
 
 // Generates RSA key pairs
 function generateKey(expiration) {

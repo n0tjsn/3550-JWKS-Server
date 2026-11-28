@@ -3,7 +3,15 @@ const app = require("express")(); // Framework for HTTP server
 const jwt = require("jsonwebtoken"); // Generates JWTs
 const sqlite = require("sqlite3").verbose(); // SQLite database for storing
 const crypto = require("crypto"); // Public key generation
-const { validKey, expiredKey, anotherKey, allKeys } = require("./keys"); // Imports from keys.js
+const {
+  validKey,
+  expiredKey,
+  anotherKey,
+  allKeys,
+  aesEncrypt,
+  aesDecrypt,
+} = require("./keys"); // Imports from keys.js
+const users = require("./users.js");
 
 //Create and/or open database for private keys based on provided table schema
 const db = new sqlite.Database("totally_not_my_privateKeys.db");
@@ -21,7 +29,7 @@ const insertQuery = db.prepare("INSERT INTO keys (key, exp) VALUES (?, ?)");
 
 // Write all private keys and expiry to database. The kid is incremented automatically from 1
 allKeys.forEach((k) => {
-  insertQuery.run(k.privateKey, k.exp);
+  insertQuery.run(aesEncrypt(k.privateKey), k.exp);
 });
 
 // Ensures that only GET requests are allowed for /jwks
@@ -48,7 +56,7 @@ app.get("/.well-known/jwks.json", (req, res) => {
       try {
         // Creates new public key from the returned private key and adds it to valid
         const validKeys = rows.map((row) => ({
-          ...crypto.createPublicKey(row.key).export({
+          ...crypto.createPublicKey(aesDecrypt(row.key)).export({
             format: "jwk",
           }),
           use: "sig",
@@ -97,7 +105,7 @@ app.post("/auth", (req, res) => {
 
       // Generates signed JWT with algorithm, key, and expiration timestamp
       try {
-        const token = jwt.sign({ sub: "Lorem Ipsum" }, row.key.toString(), {
+        const token = jwt.sign({ sub: "Lorem Ipsum" }, aesDecrypt(row.key), {
           algorithm: "RS256",
           keyid: String(row.kid),
           expiresIn: row.exp - now,

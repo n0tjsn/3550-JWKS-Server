@@ -36,6 +36,34 @@ function generateKey(expiration) {
   };
 }
 
+// Hashes secret NOT_MY_KEY to ensure secret key is long enough (32 bytes)
+const secretkey = crypto
+  .createHash("sha256")
+  .update(process.env.NOT_MY_KEY)
+  .digest();
+
+// Encrypts private key
+function aesEncrypt(text) {
+  const iv = crypto.randomBytes(16); // Generates unique initialization vectors
+  const cipher = crypto.createCipheriv("aes-256-cbc", secretkey, iv); // Encrypts key using algorithm, secret key, and initializatin vector
+  return Buffer.concat([iv, cipher.update(text, "utf8"), cipher.final()]); // Returns IV and encrypted key as blob
+}
+
+// Decrypts private key
+function aesDecrypt(blob) {
+  // Decrypts key using algorithm, secret key, and IV (the first 16 characters of the blob)
+  const decipher = crypto.createDecipheriv(
+    "aes-256-cbc",
+    secretkey,
+    blob.subarray(0, 16),
+  );
+  // Returns decrypted key from blob back to a string
+  return Buffer.concat([
+    decipher.update(blob.subarray(16)),
+    decipher.final(),
+  ]).toString("utf8");
+}
+
 // Timestamp in seconds
 const now = Math.floor(Date.now() / 1000);
 const offsetHour = 3600;
@@ -47,4 +75,11 @@ const anotherKey = generateKey(now + offsetHour * 2);
 const allKeys = [validKey, expiredKey, anotherKey];
 
 // Exports keys and key arrays
-module.exports = { validKey, expiredKey, anotherKey, allKeys };
+module.exports = {
+  validKey,
+  expiredKey,
+  anotherKey,
+  allKeys,
+  aesEncrypt,
+  aesDecrypt,
+};

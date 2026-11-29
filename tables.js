@@ -9,7 +9,6 @@ const dbQuery = `
     exp INTEGER NOT NULL
 )`;
 
-// const userDB = new sqlite.Database("users.db");
 const usersQuery = `
     CREATE TABLE IF NOT EXISTS users(
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -20,7 +19,6 @@ const usersQuery = `
         last_login TIMESTAMP      
 )`;
 
-// const authDB = new sqlite.Database("auth_logs.db");
 const authQuery = `
     CREATE TABLE IF NOT EXISTS auth_logs(
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -30,8 +28,14 @@ const authQuery = `
         FOREIGN KEY(user_id) REFERENCES users(id)
 )`;
 
+// Create tables
 db.exec(dbQuery);
 db.exec(usersQuery);
 db.exec(authQuery);
+
+// Clear tables if they aren't already
+db.exec(`DELETE FROM users;
+         DELETE FROM keys;
+         DELETE FROM auth_logs`);
 
 module.exports = { db };

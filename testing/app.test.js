@@ -1,6 +1,51 @@
 const request = require("supertest");
 const jwt = require("jsonwebtoken");
-const { app, validKey, expiredKey } = require("../app.js");
+const fs = require("fs");
+const argon = require("argon2");
+const {
+  app,
+  validKey,
+  expiredKey,
+  db,
+  aesDecrypt,
+  aesEncrypt,
+} = require("../app.js");
+
+describe("SQLite Database", () => {
+  test("SQLite database is created", async () => {
+    expect(fs.existsSync("totally_not_my_privateKeys.db")).toBe(true);
+  });
+
+  test("keys table is not empty on start", async () => {
+    const row = await new Promise((resolve, reject) => {
+      db.get("SELECT 1 FROM keys LIMIT 1", (err, result) => {
+        if (err) reject(err);
+        else resolve(result);
+      });
+    });
+    expect(row).not.toBeUndefined();
+  });
+
+  test("user table is empty on start", async () => {
+    const row = await new Promise((resolve, reject) => {
+      db.get("SELECT 1 FROM users LIMIT 1", (err, result) => {
+        if (err) reject(err);
+        else resolve(result);
+      });
+    });
+    expect(row).toBeUndefined();
+  });
+
+  test("auth_log table is empty on start", async () => {
+    const row = await new Promise((resolve, reject) => {
+      db.get("SELECT 1 FROM auth_logs LIMIT 1", (err, result) => {
+        if (err) reject(err);
+        else resolve(result);
+      });
+    });
+    expect(row).toBeUndefined();
+  });
+});
 
 describe("JWKS endpoint", () => {
   test("GET returns status code 200 when response successfully sends", async () => {
@@ -28,12 +73,22 @@ describe("JWKS endpoint", () => {
   });
 
   test("JWKS only contains unexpired keys", async () => {
-    const res = await request(app).get("/.well-known/jwks.json");
     const now = Math.floor(Date.now() / 1000);
-    const exp = res.body.keys.map((key) => key.exp); // stores key IDs from keys in JWKS
+    const rows = await new Promise((resolve, reject) => {
+      db.all("SELECT kid FROM keys WHERE exp > ?", [now], (err, r) =>
+        err ? reject(err) : resolve(r),
+      );
+    });
 
-    // expects kids to only contain the valid kid and not the expired kid
-    expect(exp).toBeLessThan(now);
+    const res = await request(app).get("/.well-known/jwks.json");
+    const publishedKids = res.body.keys.map((key) => key.kid);
+
+    expect(publishedKids.sort()).toEqual(rows.map((r) => String(r.kid)).sort());
+  });
+
+  test("GET returns status code 405 when other methods are used", async () => {
+    const res = await request(app).post("/.well-known/jwks.json");
+    expect(res.status).toBe(405);
   });
 });
 
@@ -77,5 +132,60 @@ describe("AUTH endpoint", () => {
 
     expect(expired.payload.exp).toBeLessThan(now); //expects JWT to be expired
     expect(valid.payload.exp).toBeGreaterThan(now); //expects JWT to be expired
+  });
+
+  test("Encryption and Decryption functions work properly", async () => {
+    const password = "coolpassword2763";
+    expect(aesDecrypt(aesEncrypt(password))).toBe(password);
+  });
+
+  test("POST returns status code 405 when other methods are used", async () => {
+    const validRes = await request(app).get("/auth");
+    const expiredRes = await request(app).get("/auth?expired");
+
+    expect(validRes.status).toBe(405);
+    expect(expiredRes.status).toBe(405);
+  });
+});
+describe("REGISTER endpoint", () => {
+  test("Passwords are properly hashed with Argon2", async () => {
+    const user = "lorem";
+    const email = "loremipsum@mail.com";
+    const res = await request(app).post("/register").send({
+      username: user,
+      email: email,
+    });
+    expect(res.status).toBe(201);
+    const plainPassword = res.body.password;
+
+    const row = await new Promise((resolve, reject) => {
+      db.get(
+        "SELECT password_hash FROM users WHERE username = ?",
+        [user],
+        (err, r) => (err ? reject(err) : resolve(r)),
+      );
+    });
+
+    expect(row.password_hash).not.toBe(plainPassword); // plain text is not stored
+    expect(row.password_hash).toMatch(/^\$argon2/); // Argon2 hashes start with $argon2
+  });
+
+  test("POST returns status code 400 if missing username or email", async () => {
+    const res1 = await request(app).post("/register").send({
+      username: "lorem",
+      email: "",
+    });
+    const res2 = await request(app).post("/register").send({
+      username: "",
+      email: "loremipsum@mail.com",
+    });
+    const res3 = await request(app).post("/register").send({
+      username: "",
+      email: "",
+    });
+
+    expect(res1.status).toBe(400);
+    expect(res2.status).toBe(400);
+    expect(res3.status).toBe(400);
   });
 });

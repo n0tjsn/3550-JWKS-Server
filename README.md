@@ -10,3 +10,7 @@ A RESTful JWKS server that generates public keys and issues them via JWTs. It ut
 ## PART 2: SQLite Database
 
 Extended JWKS server to store and read private keys from SQL database. It also handles user authentication by issuing valid and expired JWTs based on the users request.
+
+## PART 3: AES Encryption and User Registration/Authentication
+
+Bulked up JWKS server to encrypt private keys when writting to database, register users with hashed passwords, and log authentication attempts for enhanced security.

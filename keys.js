@@ -1,7 +1,5 @@
-// Key generation logic
+require("dotenv").config({ path: require("path").join(__dirname, ".env") });
 const crypto = require("crypto"); // JWK and keyID
-process.loadEnvFile();
-
 // Generates RSA key pairs
 function generateKey(expiration) {
   const { publicKey, privateKey } = crypto.generateKeyPairSync("rsa", {

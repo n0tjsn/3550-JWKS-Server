@@ -68,11 +68,9 @@ app.all("/.well-known/jwks.json", (req, res, next) => {
 
 // JWKS endpoint: returns non-expired RSA keys from database
 app.get("/.well-known/jwks.json", (req, res) => {
-  // Timestamp for the current time to compare with exp
-  const now = Math.floor(Date.now() / 1000);
+  const now = Math.floor(Date.now() / 1000); // Timestamp for the current time to compare with exp
+  const getQuery = db.prepare("SELECT * FROM keys WHERE exp > ?"); // Prepare query to safely read all keys where exp is greater than the current time (i.e not expired yet)
 
-  // Prepare query to safely read all keys where exp is greater than the current time (i.e not expired yet)
-  const getQuery = db.prepare("SELECT * FROM keys WHERE exp > ?");
   try {
     // Runs the query based on the current time
     getQuery.all([now], (err, rows) => {
@@ -109,8 +107,9 @@ app.all("/auth", (req, res, next) => {
   next();
 });
 
+// Prepare SQL query to insert user IP address and ID into database. User ID is found by searching for the given username in users and returning that users ID
 const logQuery = db.prepare(
-  `INSERT INTO auth_logs (request_ip, user_id) VALUES (?, ?)`,
+  `INSERT INTO auth_logs (request_ip, user_id) VALUES (?, (SELECT id FROM users WHERE username = ?))`,
 );
 
 // Authentication endpoint: issues JWTs from database
@@ -119,8 +118,12 @@ app.post("/auth", (req, res) => {
     const queryExpired = req.query.expired !== undefined; // Checks for existence of "expired" in query to determine if client requested expired token with expired key
     const now = Math.floor(Date.now() / 1000); // Timestamp for the current time to compare with exp
     const ip = req.ip; // IP address of the client making the request
-    logQuery.run(ip, (err) => {
-      if (err) return res.status(500).send("ERROR: Failed to log  request");
+    const username = req.body.username; // Username from initial POST request.
+
+    // Writes IP address and user ID to database
+    logQuery.run(ip, username, (err) => {
+      if (err)
+        return res.status(500).send("ERROR: Failed to authenticate user");
     });
 
     const postQuery = queryExpired // Prepare query to read data from database based on when the requested query expired:

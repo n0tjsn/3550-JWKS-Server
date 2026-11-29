@@ -118,7 +118,7 @@ app.post("/auth", (req, res) => {
     const queryExpired = req.query.expired !== undefined; // Checks for existence of "expired" in query to determine if client requested expired token with expired key
     const now = Math.floor(Date.now() / 1000); // Timestamp for the current time to compare with exp
     const ip = req.ip; // IP address of the client making the request
-    const username = req.body.username; // Username from initial POST request.
+    const username = req.body?.username; // Username from initial POST request.
 
     // Writes IP address and user ID to database
     logQuery.run(ip, username, (err) => {
@@ -132,7 +132,8 @@ app.post("/auth", (req, res) => {
 
     // Runs the query based on the current timestamp (now)
     db.get(postQuery, [now], (err, row) => {
-      if (err) return res.status(500).send("ERROR: Failed to issue token");
+      if (err || !row)
+        return res.status(500).send("ERROR: Failed to issue token");
 
       // Generates signed JWT with algorithm, key, and expiration timestamp
       try {
@@ -152,4 +153,12 @@ app.post("/auth", (req, res) => {
 });
 
 // Exports API
-module.exports = { app, validKey, expiredKey, anotherKey };
+module.exports = {
+  app,
+  validKey,
+  expiredKey,
+  anotherKey,
+  db,
+  aesDecrypt,
+  aesEncrypt,
+};

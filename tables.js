@@ -9,6 +9,7 @@ const dbQuery = `
     exp INTEGER NOT NULL
 )`;
 
+// Schema for users table
 const usersQuery = `
     CREATE TABLE IF NOT EXISTS users(
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -19,6 +20,7 @@ const usersQuery = `
         last_login TIMESTAMP      
 )`;
 
+// Schema for auth_logs table
 const authQuery = `
     CREATE TABLE IF NOT EXISTS auth_logs(
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -28,7 +30,7 @@ const authQuery = `
         FOREIGN KEY(user_id) REFERENCES users(id)
 )`;
 
-// Create tables
+// Execune table schemas
 db.exec(dbQuery);
 db.exec(usersQuery);
 db.exec(authQuery);
